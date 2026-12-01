@@ -316,6 +316,14 @@ struct Screen {
 };
 
 // What the window and the game threads share.
+// The menu's texts: Portuguese on Android (this port's player), the original's English elsewhere.
+constexpr const char* tr([[maybe_unused]] const char* en, [[maybe_unused]] const char* pt) {
+#ifdef __ANDROID__
+    return pt;
+#else
+    return en;
+#endif
+}
 struct Shared {
     std::mutex lock;
     std::array<Screen, kMaxBoards> screens;
@@ -1813,7 +1821,7 @@ void run_game(const m3::RomSet& roms, std::size_t index, m3::LinkRing* ring, too
                                 std::lock_guard<std::mutex> guard(shared.lock);
                                 shared.last_state = path, shared.just_saved = path; // (its picture written beside it: the Saves page)
                             }
-                            shared.say("STATE SAVED (FRAME " + std::to_string(frame) + ")");
+                            shared.say(std::string(tr("STATE SAVED (FRAME ", "JOGO SALVO (QUADRO ")) + std::to_string(frame) + ")");
                         }
                         std::printf("spikeout: saved %s (taken in %.1f ms in the frame, written in %.0f ms off it)\n", path.c_str(), took,
                                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writing).count());
@@ -2384,14 +2392,6 @@ int grid_rows(std::size_t boards) { return boards <= 2 ? 1 : 2; }
 
 std::string on_off(bool on) { return on ? "On" : "Off"; }
 // (the question and the setting's words: tools/problem_report.hpp, part 2)
-// The menu's texts: Portuguese on Android (this port's player), the original's English elsewhere.
-constexpr const char* tr([[maybe_unused]] const char* en, [[maybe_unused]] const char* pt) {
-#ifdef __ANDROID__
-    return pt;
-#else
-    return en;
-#endif
-}
 constexpr const char* kSavesPageName = tr("Saves", "Jogos salvos"); // (the touch controls are told when it shows)
 
 constexpr const char* kSendReportsText =
@@ -3089,7 +3089,7 @@ int main(int argc, char** argv) {
     }
 
     Shared shared;
-    if (!last_crash.empty()) shared.say("THE LAST RUN CRASHED: ESC > GAME > REPORT A PROBLEM", 12);
+    if (!last_crash.empty()) shared.say(tr("THE LAST RUN CRASHED: ESC > GAME > REPORT A PROBLEM", "O JOGO FECHOU SOZINHO NA ULTIMA VEZ"), 12);
     // (the problem saver and the watchdog, from the start on: their counts from here; none once `shared` is gone)
     report_shared = &shared;
     struct Unshare {
@@ -3688,7 +3688,7 @@ int main(int argc, char** argv) {
             shared.last_state = path; // (F10 pressed twice: this one again)
         }
         undo_until = kept ? std::chrono::steady_clock::now() + std::chrono::seconds(5) : std::chrono::steady_clock::time_point{};
-        shared.say(kept ? "LOADED " + which + "  \xC2\xB7  F9 GOES BACK" : "LOADED " + which, 5);
+        shared.say(kept ? std::string(tr("LOADED ", "JOGO CARREGADO: ")) + which + tr("  \xC2\xB7  F9 GOES BACK", "") : std::string(tr("LOADED ", "JOGO CARREGADO: ")) + which, 5);
         std::printf("spikeout: loading %s%s%s%s\n", path.c_str(), kept ? " (the game before it in " : "", kept ? undo_state.c_str() : "",
                     kept ? ")" : "");
     };
@@ -6349,7 +6349,7 @@ int main(int argc, char** argv) {
                 } else if (boards == 1 && !shared.netplay && !shared.direct) {
                     if (menu.top_name() != kSavesPageName) menu.push(saves_page());
                 } else {
-                    shared.say("SAVE STATES ARE FOR SINGLE-PLAYER GAMES");
+                    shared.say(tr("SAVE STATES ARE FOR SINGLE-PLAYER GAMES", "SAVES SO NO MODO DE UM JOGADOR"));
                 }
                 continue;
             }
@@ -6444,12 +6444,12 @@ int main(int argc, char** argv) {
                 std::optional<uint64_t> frame; // (the file's, from its header)
                 bool other = false;            // (from another version of the game: offered, said)
                 const std::string why = last.empty() ? std::string() : check_state(last, frame, other);
-                const std::string which = frame ? "THE STATE FROM FRAME " + std::to_string(*frame) : "THE LAST SAVE STATE";
+                const std::string which = frame ? std::string(tr("THE STATE FROM FRAME ", "O SAVE DO QUADRO ")) + std::to_string(*frame) : std::string(tr("THE LAST SAVE STATE", "O ULTIMO SAVE"));
                 if (last.empty()) {
-                    shared.say("NO SAVE STATE YET: F9 SAVES ONE");
+                    shared.say(tr("NO SAVE STATE YET: F9 SAVES ONE", "NENHUM JOGO SALVO: USE SALVAR NO MENU"));
                 } else if (!why.empty()) {
                     load_armed_until = {};
-                    shared.say("CAN'T LOAD: " + why, 5);
+                    shared.say(std::string(tr("CAN'T LOAD: ", "NAO FOI POSSIVEL CARREGAR: ")) + why, 5);
                     std::printf("spikeout: can't load %s: %s\n", last.c_str(), why.c_str());
                 } else if (now_key >= load_armed_until) { // (the first press: what it would do)
                     load_armed_until = now_key + std::chrono::seconds(3);

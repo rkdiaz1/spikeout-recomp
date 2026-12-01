@@ -415,23 +415,40 @@ public class TouchControls extends View {
     }
 
     private void drawStick(Canvas canvas) {
-        // the stick: a dark base with a ring and four arrows, a glossy knob
-        fill(canvas, stickX, stickY, stickR, 0x55101218);
-        ring(canvas, stickX, stickY, stickR, stickR * 0.03f, 0x99FFFFFF);
-        paint.setColor(faded(0x99FFFFFF));
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(stickR * 0.05f);
-        for (int i = 0; i < 4; i++) {
-            final float dx = i == 0 ? 1 : i == 2 ? -1 : 0, dy = i == 1 ? 1 : i == 3 ? -1 : 0;
-            final float tx = stickX + dx * stickR * 0.86f, ty = stickY + dy * stickR * 0.86f;
-            final float bx = tx - dx * stickR * 0.12f, by = ty - dy * stickR * 0.12f;
-            canvas.drawLine(bx - dy * stickR * 0.11f, by - dx * stickR * 0.11f, tx, ty, paint);
-            canvas.drawLine(bx + dy * stickR * 0.11f, by + dx * stickR * 0.11f, tx, ty, paint);
+        // An arcade cabinet's lever seen from above: the octagonal gate, the shaft leaning
+        // toward the finger and the red ball on top (the Spikeout cabinet's).
+        final float R = stickR;
+        final Path gate = new Path(); // the octagon the lever moves in
+        for (int i = 0; i < 8; i++) {
+            final double angle = Math.PI / 8 + i * Math.PI / 4;
+            final float gx = stickX + (float) Math.cos(angle) * R * 0.72f, gy = stickY + (float) Math.sin(angle) * R * 0.72f;
+            if (i == 0) gate.moveTo(gx, gy); else gate.lineTo(gx, gy);
         }
-        fill(canvas, knobX, knobY, stickR * 0.45f, 0x66000000);
-        fill(canvas, knobX, knobY, stickR * 0.40f, 0xBBD8DCE6);
-        fill(canvas, knobX - stickR * 0.08f, knobY - stickR * 0.10f, stickR * 0.20f, 0x66FFFFFF);
+        gate.close();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(faded(0xA0050608));
+        canvas.drawPath(gate, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(R * 0.04f);
+        paint.setColor(faded(0xFF6B7080));
+        canvas.drawPath(gate, paint);
+        // the shaft, from the middle to the ball
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(R * 0.11f);
+        paint.setColor(faded(0xFF3A3D47));
+        canvas.drawLine(stickX, stickY, knobX, knobY, paint);
+        paint.setStrokeWidth(R * 0.05f);
+        paint.setColor(faded(0xFFBFC4D0));
+        canvas.drawLine(stickX - R * 0.015f, stickY - R * 0.015f, knobX - R * 0.015f, knobY - R * 0.015f, paint);
+        fill(canvas, stickX, stickY, R * 0.09f, 0xFF15171C); // the shaft's boot
+        // the ball: its shadow on the plate, then dark red edge, red, shine
+        final float br = R * 0.40f;
+        fill(canvas, knobX + R * 0.06f, knobY + R * 0.09f, br, 0x66000000);
+        fill(canvas, knobX, knobY, br, 0xFF8E1218);
+        fill(canvas, knobX - br * 0.04f, knobY - br * 0.05f, br * 0.93f, 0xFFD72631);
+        fill(canvas, knobX - br * 0.10f, knobY - br * 0.14f, br * 0.72f, 0xFFE8434C);
+        fill(canvas, knobX - br * 0.36f, knobY - br * 0.42f, br * 0.30f, 0xCCFFFFFF);
+        fill(canvas, knobX + br * 0.42f, knobY + br * 0.46f, br * 0.10f, 0x55FFFFFF);
     }
 
     /** The menu's D-pad: a black cross, each arm with its arrow, lit while held. */
