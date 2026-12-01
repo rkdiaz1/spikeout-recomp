@@ -198,6 +198,28 @@ void Menu::shutdown() {
     open_ = false;
 }
 
+#ifdef __ANDROID__
+namespace {
+// A phone's menu, over menu.rcss: rows and letters large enough for a finger, and the panel between the touch
+// controls' D-pad (left) and their buttons (right). 1dp = 1/720 of the screen's height; the rows: 8 without scrolling.
+constexpr const char* kPhoneStyle =
+    "#shade { decorator: horizontal-gradient(#100404ee #100404b0); }"
+    "#panel { left: 405dp; top: 14dp; width: 760dp; }"
+    "#rows { max-height: 456dp; }"
+    ".row { height: 52dp; line-height: 52dp; margin-bottom: 5dp; font-size: 32dp; background-color: #ffffff12; border-radius: 8dp; }"
+    ".row.info { background-color: transparent; }"
+    ".row .arrow.back { padding: 0 6dp 0 30dp; }"
+    ".row.tall { height: 70dp; line-height: 30dp; }"
+    ".row .detail { font-size: 21dp; line-height: 26dp; }"
+    ".row .pbar.slider { width: 280dp; height: 24dp; margin-top: 14dp; border-radius: 12dp; }"
+    ".row .slider .pfill .gt { border-radius: 11dp 0dp 0dp 0dp; }"
+    ".row .slider .pfill .gb { border-radius: 0dp 0dp 0dp 11dp; }"
+    ".row .value.svalue { width: 160dp; }"
+    "#note { font-size: 23dp; line-height: 26dp; }"
+    "#hint { font-size: 17dp; }";
+} // namespace
+#endif
+
 bool Menu::init(SDL_GPUDevice* device, SDL_Window* window) {
     impl_->window = window;
     impl_->gfx = std::make_unique<RenderInterface_SDL_GPU>(device, window);
@@ -228,12 +250,21 @@ bool Menu::init(SDL_GPUDevice* device, SDL_Window* window) {
     const size_t head = page.find("</head>");
     if (head != std::string::npos)
         page.insert(head, "<style>" + std::string(assets::menu_rcss.text()) + std::string(assets::flags_rcss.text()) +
-                              std::string(assets::platforms_rcss.text()) + "</style>");
+                              std::string(assets::platforms_rcss.text()) +
+#ifdef __ANDROID__
+                              kPhoneStyle +
+#endif
+                              "</style>");
     impl_->doc = impl_->ctx->LoadDocumentFromMemory(page);
     if (!impl_->doc) {
         error_ = "the menu's page didn't load";
         return false;
     }
+#ifdef __ANDROID__
+    if (Rml::Element* title = impl_->doc->GetElementById("title")) title->SetInnerRML("PAUSADO");
+    if (Rml::Element* hint = impl_->doc->GetElementById("hint"))
+        hint->SetInnerRML("Toque numa opção. Nas que têm &lt; &gt;, toque no &lt; para voltar um valor.");
+#endif
     impl_->listener.menu = this;
     impl_->doc->AddEventListener(Rml::EventId::Mouseover, &impl_->listener);
     impl_->doc->AddEventListener(Rml::EventId::Click, &impl_->listener);

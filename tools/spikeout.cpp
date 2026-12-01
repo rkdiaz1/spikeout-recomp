@@ -2384,6 +2384,16 @@ int grid_rows(std::size_t boards) { return boards <= 2 ? 1 : 2; }
 
 std::string on_off(bool on) { return on ? "On" : "Off"; }
 // (the question and the setting's words: tools/problem_report.hpp, part 2)
+// The menu's texts: Portuguese on Android (this port's player), the original's English elsewhere.
+constexpr const char* tr([[maybe_unused]] const char* en, [[maybe_unused]] const char* pt) {
+#ifdef __ANDROID__
+    return pt;
+#else
+    return en;
+#endif
+}
+constexpr const char* kSavesPageName = tr("Saves", "Jogos salvos"); // (the touch controls are told when it shows)
+
 constexpr const char* kSendReportsText =
     "Any problem the game notices (a crash, the game or its start standing still, network games out of step) is sent to the "
     "project with what's needed to find its cause (the logs, the stacks, a network game's recording), locked so only the "
@@ -2767,6 +2777,11 @@ int main(int argc, char** argv) {
     // The settings, and the command line over them.
     const std::string settings_path = tools::data_folder() + "settings.ini";
     tools::Settings settings = tools::load_settings(settings_path);
+#ifdef __ANDROID__
+    tools::phone_preset(settings);
+    // (kept at once: the one-time part isn't done again over the player's later choices)
+    tools::save_settings(settings_path, settings);
+#endif
     // Whether a newer version is out (GitHub's release list, on its own thread; the menu says so). Not for builds that
     // aren't releases ("-dev"); SPIKEOUT_UPDATE_AS=VERSION: as if this were that version (tests).
     std::string version = net::kVersion;
@@ -4131,8 +4146,66 @@ int main(int argc, char** argv) {
     bool settings_changed = false;
     bool window_moved = false; // (its size or place changed by the player: settings.ini written at the end)
     auto changed = [&] { settings_changed = true; };
-    auto back_item = [&] { return ui::MenuItem{"Back", "Back to the previous page.", {}, {}, [&] { menu.pop(); }}; };
+    auto back_item = [&] {
+        return ui::MenuItem{tr("Back", "Voltar"), tr("Back to the previous page.", "Volta para a página anterior."), {}, {},
+                            [&] { menu.pop(); }};
+    };
     auto display_page = [&] {
+#ifdef __ANDROID__
+        // A phone: only what's worth choosing on it (the rest fixed, tools::phone_preset).
+        ui::MenuPage p{"Imagem", "", {}};
+        p.items.push_back({"Resolução 3D",
+                           "Leve: esquenta e gasta menos bateria, imagem menos nítida. Recomendada: o equilíbrio para o S24. "
+                           "Alta: mais nítida, esquenta mais.",
+                           [&] {
+                               static constexpr const char* kNames[] = {"Leve", "Recomendada", "Alta"};
+                               return std::string(kNames[std::clamp(settings.render_scale, 1, 3) - 1]);
+                           },
+                           [&](int d) {
+                               settings.render_scale = (settings.render_scale - 1 + d + 3) % 3 + 1;
+                               changed();
+                               set_up_3d();
+                           }});
+        p.items.push_back({"Formato da tela",
+                           "Tela cheia: o 3D ocupa a tela toda (algumas coisas podem surgir tarde nos cantos). "
+                           "4:3 original: como no fliperama, com faixas pretas; desenha menos e esquenta menos.",
+                           [&] { return std::string(settings.picture_shape == 0 ? "4:3 original" : "Tela cheia"); },
+                           [&](int) {
+                               settings.picture_shape = settings.picture_shape == 0 ? 1 : 0;
+                               changed();
+                               set_up_3d();
+                           }});
+        p.items.push_back({"Filtro retrô",
+                           "Imita o monitor do fliperama: linhas escuras (Scanlines) ou o tubo completo (CRT).",
+                           [&] {
+                               return std::string(settings.screen_filter == 0 ? "Desligado"
+                                                                              : gpu::Presenter::kFilterNames[settings.screen_filter]);
+                           },
+                           [&](int d) {
+                               settings.screen_filter = (settings.screen_filter + d + 3) % 3;
+                               presenter->set_look(settings.crt_colours, settings.screen_filter);
+                               changed();
+                           }});
+        p.items.push_back({"Cores de monitor CRT", "As cores como num monitor antigo. Desligado: as cores do jogo como são.",
+                           [&] {
+                               return std::string(settings.crt_colours == 0 ? "Desligado"
+                                                                            : gpu::Presenter::kCrtColourNames[settings.crt_colours]);
+                           },
+                           [&](int d) {
+                               settings.crt_colours = (settings.crt_colours + d + 6) % 6;
+                               presenter->set_look(settings.crt_colours, settings.screen_filter);
+                               changed();
+                           }});
+        p.items.push_back({"Mostrar FPS", "Quadros por segundo no canto da tela (o fliperama faz 57,5).",
+                           [&] { return std::string(settings.show_fps ? "Ligado" : "Desligado"); },
+                           [&](int) {
+                               settings.show_fps = !settings.show_fps;
+                               if (!settings.show_fps) menu.set_fps("");
+                               changed();
+                           }});
+        p.items.push_back(back_item());
+        return p;
+#else
         ui::MenuPage p{"Display", "", {}};
         p.items.push_back({"Render scale",
                            "How sharp the 3D is: 1x is the arcade's own 384 lines. Auto draws it as large as the window "
@@ -4272,6 +4345,7 @@ int main(int argc, char** argv) {
                            }});
         p.items.push_back(back_item());
         return p;
+#endif
     };
     // The outputs opened again for the speaker settings (here, not in the
     // page: its items run it after the page's making has returned).
@@ -4280,7 +4354,7 @@ int main(int argc, char** argv) {
         changed();
     };
     auto sound_page = [&] {
-        ui::MenuPage p{"Sound", "", {}};
+        ui::MenuPage p{tr("Sound", "Som"), "", {}};
         // (each a slider, as players didn't know the effects and the music go past 100%: Left / Right 10% a step, the
         // mouse to the nearest 5%; the effects' and the music's fill orange past 100%, the arcade's level)
         auto volume = [&](const char* label, const char* help, int& v, int most) {
@@ -4301,13 +4375,18 @@ int main(int argc, char** argv) {
             };
             return it;
         };
-        p.items.push_back(volume("Volume", "Everything: the effects and the music together.", settings.volume, 100));
-        p.items.push_back(volume("Sound effects",
-                                 "Hits, voices and effects: the sound board's two SCSPs. 100% is the arcade's level (as "
-                                 "Supermodel's); up to 200% for louder voices and hits.",
+        p.items.push_back(volume("Volume", tr("Everything: the effects and the music together.", "Tudo: efeitos e música juntos."),
+                                 settings.volume, 100));
+        p.items.push_back(volume(tr("Sound effects", "Efeitos"),
+                                 tr("Hits, voices and effects: the sound board's two SCSPs. 100% is the arcade's level (as "
+                                    "Supermodel's); up to 200% for louder voices and hits.",
+                                    "Golpes, vozes e efeitos. 100% é o nível do fliperama; vai até 200%."),
                                  settings.sound_volume, 200));
-        p.items.push_back(volume("Music", "The music board's tunes. 100% is the arcade's level; up to 200%.",
+        p.items.push_back(volume(tr("Music", "Música"),
+                                 tr("The music board's tunes. 100% is the arcade's level; up to 200%.",
+                                    "As músicas do jogo. 100% é o nível do fliperama; vai até 200%."),
                                  settings.music_volume, 200));
+#ifndef __ANDROID__ // (a phone: stereo, the output Android's choice)
         // The outputs SDL has, by name ("" the default), and how many channels one has.
         auto outputs = [] {
             std::vector<std::string> names{""};
@@ -4360,6 +4439,7 @@ int main(int argc, char** argv) {
         p.items.push_back(output_item("Front output", "Where the front pair (or all four channels) goes.", settings.front_output));
         p.items.push_back(output_item("Rear output", "Where the rear pair goes, with front and rear on two outputs.",
                                       settings.rear_output));
+#endif
         p.items.push_back(back_item());
         return p;
     };
@@ -4374,9 +4454,19 @@ int main(int argc, char** argv) {
         return nullptr;
     };
     auto controls_page = [&](std::size_t player) {
-        ui::MenuPage p{"Controls", "Enter: change. Delete: none.", {}};
+#ifdef __ANDROID__
+        // (a phone: only pads here, no keyboard: the touch buttons have their own editor)
+        if (!device_pad() && !gamepads.empty()) {
+            std::size_t mine = 0;
+            for (std::size_t g = 0; g < gamepads.size(); ++g)
+                if (pad_guid(gamepads[g]) == settings.pads[player]) mine = g;
+            controls_device = SDL_GetGamepadID(gamepads[mine]);
+        }
+#endif
+        ui::MenuPage p{tr("Controls", "Botões do controle"),
+                       tr("Enter: change. Delete: none.", "Toque numa ação para trocar o botão dela."), {}};
         p.items.push_back(
-            {"Device",
+            {tr("Device", "Controle"),
              "The keyboard or a pad: whose buttons to set below. Both play; the pad chosen here is this player's. A pad's "
              "left stick moves too, and Guide (or Back + Start) opens the menu.",
              [&] {
@@ -4389,6 +4479,20 @@ int main(int argc, char** argv) {
              },
              [&, player](int d) {
                  device_pad();
+#ifdef __ANDROID__
+                 if (gamepads.size() > 1) { // (the pads only, round)
+                     const auto count = static_cast<int>(gamepads.size());
+                     int now_at = 0;
+                     for (int g = 0; g < count; ++g)
+                         if (SDL_GetGamepadID(gamepads[static_cast<std::size_t>(g)]) == controls_device) now_at = g;
+                     SDL_Gamepad* next = gamepads[static_cast<std::size_t>((now_at + d + count) % count)];
+                     controls_device = SDL_GetGamepadID(next);
+                     settings.pads[player] = pad_guid(next);
+                     changed();
+                     menu.refresh();
+                 }
+                 return;
+#endif
                  // The keyboard, then each connected pad, round.
                  const auto n = static_cast<int>(gamepads.size()) + 1;
                  int at = 0;
@@ -4403,16 +4507,23 @@ int main(int argc, char** argv) {
                  menu.refresh();
              }});
         for (std::size_t a = 0; a < tools::kActions; ++a) {
+#ifdef __ANDROID__
+            static constexpr const char* kPortuguese[tools::kActions] = {"Ficha", "Start", "Cima",  "Baixo", "Esquerda",
+                                                                         "Direita", "Soco", "Chute", "Pulo",  "Shift"};
+            const char* const action_name = kPortuguese[a];
+#else
+            const char* const action_name = tools::kActionNames[a];
+#endif
             p.items.push_back(
-                {tools::kActionNames[a], "",
+                {action_name, "",
                  [&, player, a] {
                      if (SDL_Gamepad* pad = device_pad()) return pad_input_name(settings.pad_buttons[player][a], pad);
                      const int key = settings.keys[player][a];
                      return key > 0 ? std::string(SDL_GetScancodeName(static_cast<SDL_Scancode>(key))) : std::string("None");
                  },
                  {},
-                 [&, player, a] {
-                     const std::string action = tools::kActionNames[a];
+                 [&, player, a, action_name] {
+                     const std::string action = action_name;
                      if (!device_pad()) {
                          menu.capture("Press a key for " + action + " (Esc: cancel)", [&, player, a](const SDL_Event& e) {
                              if (e.type != SDL_EVENT_KEY_DOWN) return false;
@@ -4423,7 +4534,7 @@ int main(int argc, char** argv) {
                          return;
                      }
                      const SDL_JoystickID id = controls_device;
-                     menu.capture("Press a button for " + action + " (Guide or Esc: cancel)",
+                     menu.capture(tr("Press a button for ", "Aperte no controle o botão de ") + action + tr(" (Guide or Esc: cancel)", " (MENU: cancelar)"),
                                   [&, player, a, id](const SDL_Event& e) {
                                       int code = 0;
                                       if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.which == id) {
@@ -4446,7 +4557,8 @@ int main(int argc, char** argv) {
                      changed();
                  }});
         }
-        p.items.push_back({"Reset to defaults", "This device's buttons as they were.", {}, {}, [&, player] {
+        p.items.push_back({tr("Reset to defaults", "Restaurar padrão"),
+                           tr("This device's buttons as they were.", "Os botões do controle voltam ao original."), {}, {}, [&, player] {
                                if (device_pad()) settings.pad_buttons[player] = tools::Settings::defaults().pad_buttons[player];
                                else settings.keys[player] = tools::Settings::defaults().keys[player];
                                changed();
@@ -4472,15 +4584,20 @@ int main(int argc, char** argv) {
                 arcade_words.fill(0xFFFF);
         }
         const bool valid = tools::ArcadeSettings{arcade_words}.valid();
-        ui::MenuPage p{"Arcade settings",
-                       valid ? "A change restarts the game when the menu closes."
-                             : "Not set up yet: the game sets them up as it first starts.",
+        ui::MenuPage p{tr("Arcade settings", "Dificuldade e regras"),
+                       valid ? tr("A change restarts the game when the menu closes.",
+                                  "Uma mudança reinicia o jogo quando o menu fecha.")
+                             : tr("Not set up yet: the game sets them up as it first starts.",
+                                  "Ainda não disponível: o jogo cria estas opções na primeira vez que abre."),
                        {}};
         if (valid) {
-            p.items.push_back({"Difficulty", "How hard the enemies fight (the test menu's GAME DIFFICULTY).",
+            p.items.push_back({tr("Difficulty", "Dificuldade"),
+                               tr("How hard the enemies fight (the test menu's GAME DIFFICULTY).", "A força dos inimigos."),
                                [&] {
                                    const int d = tools::ArcadeSettings{arcade_words}.difficulty();
-                                   return d >= 0 && d < 5 ? std::string(tools::ArcadeSettings::kDifficultyNames[static_cast<std::size_t>(d)])
+                                   static constexpr const char* kPortuguese[] = {"Muito fácil", "Fácil", "Normal", "Difícil", "Muito difícil"};
+                                   return d >= 0 && d < 5 ? std::string(tr(tools::ArcadeSettings::kDifficultyNames[static_cast<std::size_t>(d)],
+                                                                          kPortuguese[d]))
                                                           : std::string("-");
                                },
                                [&](int d) {
@@ -4490,9 +4607,10 @@ int main(int argc, char** argv) {
                                    s.set_difficulty(std::clamp(now + d, 0, 4));
                                    arcade_changed = true;
                                }});
-            p.items.push_back({"Region",
-                               "The arcade's country: Japan, U.S.A., Export (this ROM set's own) or Australia. The "
-                               "game's own setting, which its test menu shows but doesn't let the operator change.",
+            p.items.push_back({tr("Region", "Região"),
+                               tr("The arcade's country: Japan, U.S.A., Export (this ROM set's own) or Australia. The "
+                                  "game's own setting, which its test menu shows but doesn't let the operator change.",
+                                  "A versão do país: Japão, EUA, Export (a original deste jogo) ou Austrália."),
                                [&] {
                                    const int c = tools::ArcadeSettings{arcade_words}.country();
                                    return c >= 1 && c <= 4 ? std::string(tools::ArcadeSettings::kCountryNames[static_cast<std::size_t>(c)])
@@ -4505,17 +4623,26 @@ int main(int argc, char** argv) {
                                    s.set_country(std::clamp(now + d, 1, 4));
                                    arcade_changed = true;
                                }});
-            p.items.push_back({"Free play",
-                               "Start and continue without coins: the arcade's own COIN/CREDIT SETTING #27. Off, "
-                               "back to its default, a coin a credit.",
-                               [&] { return on_off(tools::ArcadeSettings{arcade_words}.free_play()); },
+            p.items.push_back({tr("Free play", "Jogar sem ficha"),
+                               tr("Start and continue without coins: the arcade's own COIN/CREDIT SETTING #27. Off, "
+                                  "back to its default, a coin a credit.",
+                                  "Começa e continua sem precisar de ficha."),
+                               [&] {
+                                   const bool free = tools::ArcadeSettings{arcade_words}.free_play();
+                                   return std::string(tr(free ? "On" : "Off", free ? "Ligado" : "Desligado"));
+                               },
                                [&](int) {
                                    tools::ArcadeSettings s{arcade_words};
                                    s.set_free_play(!s.free_play());
                                    arcade_changed = true;
                                }});
-            p.items.push_back({"Demo sound", "Sound in the demo between games (the test menu's ADVERTISE SOUND).",
-                               [&] { return on_off(tools::ArcadeSettings{arcade_words}.advertise_sound()); },
+            p.items.push_back({tr("Demo sound", "Som na demonstração"),
+                               tr("Sound in the demo between games (the test menu's ADVERTISE SOUND).",
+                                  "O som das cenas que passam entre as partidas."),
+                               [&] {
+                                   const bool on = tools::ArcadeSettings{arcade_words}.advertise_sound();
+                                   return std::string(tr(on ? "On" : "Off", on ? "Ligado" : "Desligado"));
+                               },
                                [&](int) {
                                    tools::ArcadeSettings s{arcade_words};
                                    s.set_advertise_sound(!s.advertise_sound());
@@ -4954,17 +5081,20 @@ int main(int argc, char** argv) {
         ui::MenuPage p{title, "", {}};
         p.items.push_back({question, "", {}, {}, {}, true});
         p.items.push_back({yes, "", {}, {}, std::move(act)});
-        p.items.push_back({"Cancel", "", {}, {}, [&] { menu.pop(); }});
+        p.items.push_back({tr("Cancel", "Cancelar"), "", {}, {}, [&] { menu.pop(); }});
         return p;
     };
     std::function<ui::MenuPage()> saves_page = [&] {
-        ui::MenuPage p{"Saves", "F9 saves the game as it is. Enter: load (F9 within 5 seconds goes back). Delete: remove.", {}};
+        ui::MenuPage p{kSavesPageName,
+                       tr("F9 saves the game as it is. Enter: load (F9 within 5 seconds goes back). Delete: remove.",
+                          "SALVAR guarda o jogo agora. Toque num save para carregar; APAGAR remove o selecionado."),
+                       {}};
         if (netgame) {
             p.items.push_back({"Saves are for single-player games", "Not in network play.", {}, {}, {}, true});
             return p;
         }
         const auto saves = list_saves();
-        if (saves.empty()) p.items.push_back({"No saves yet: F9 saves the game as it is", "", {}, {}, {}, true});
+        if (saves.empty()) p.items.push_back({tr("No saves yet: F9 saves the game as it is", "Nenhum jogo salvo: toque em SALVAR"), "", {}, {}, {}, true});
         for (const auto& [path, info] : saves) {
             // ("—": a save from before release 6, where unknown; outside play: the title, the demo, a player choosing)
             std::string label = info.stage ? playing_text(info.stage, info.area) : info.placed ? "Not in play (title or demo)" : "\xE2\x80\x94";
@@ -4985,14 +5115,17 @@ int main(int argc, char** argv) {
             char played[32];
             std::snprintf(played, sizeof played, "%llu:%02llu:%02llu", static_cast<unsigned long long>(secs / 3600),
                           static_cast<unsigned long long>(secs / 60 % 60), static_cast<unsigned long long>(secs % 60));
-            const std::string what = info.damaged ? "DAMAGED" : info.other ? "OTHER VERSION" : "";
+            const std::string what = info.damaged ? tr("DAMAGED", "COM DEFEITO") : info.other ? tr("OTHER VERSION", "OUTRA VERSÃO") : "";
             const std::string which = "THE STATE FROM FRAME " + std::to_string(info.frame);
             ui::MenuItem it{label,
-                            info.damaged ? "This save is damaged: it can't be loaded. Delete (pad: Y) removes it."
-                            : info.other ? "Made by another version of the game: it may not load as it was. Enter asks first; "
-                                           "Delete (pad: Y) removes it."
-                                         : "Enter loads it (the game as it is now is kept a few seconds: F9 goes back). Delete "
-                                           "(pad: Y) removes it, after asking.",
+                            info.damaged ? tr("This save is damaged: it can't be loaded. Delete (pad: Y) removes it.",
+                                              "Este save está com defeito e não carrega. APAGAR (controle: Y) remove.")
+                            : info.other ? tr("Made by another version of the game: it may not load as it was. Enter asks first; "
+                                              "Delete (pad: Y) removes it.",
+                                              "Feito por outra versão do jogo: pode não carregar igual. APAGAR (controle: Y) remove.")
+                                         : tr("Enter loads it (the game as it is now is kept a few seconds: F9 goes back). Delete "
+                                              "(pad: Y) removes it, after asking.",
+                                              "Toque para carregar. APAGAR (controle: Y) remove, depois de confirmar."),
                             what.empty() ? std::function<std::string()>() : [what] { return what; }, {},
                             [&, path, info, which] {
                                 if (info.damaged) return;
@@ -5009,15 +5142,18 @@ int main(int argc, char** argv) {
                                     menu.close();
                                 };
                                 if (info.other)
-                                    menu.push(confirm_page("Another version's save",
-                                                           "This save is from another version of the game: it may not load as it was.",
-                                                           "Load it anyway", go));
+                                    menu.push(confirm_page(tr("Another version's save", "Save de outra versão"),
+                                                           tr("This save is from another version of the game: it may not load as it was.",
+                                                              "Este save é de outra versão e pode não carregar igual."),
+                                                           tr("Load it anyway", "Carregar mesmo assim"), go));
                                 else
                                     go();
                             },
                             false,
                             [&, path] {
-                                menu.push(confirm_page("Delete the save", "Delete this save? It can't be brought back.", "Delete", [&, path] {
+                                menu.push(confirm_page(tr("Delete the save", "Apagar save"),
+                                                       tr("Delete this save? It can't be brought back.", "Apagar este save? Não dá para recuperar."),
+                                                       tr("Delete", "Apagar"), [&, path] {
                                     namespace fs = std::filesystem;
                                     std::error_code ec;
                                     fs::remove(tools::utf8_path(path), ec);
@@ -5032,7 +5168,7 @@ int main(int argc, char** argv) {
                                     menu.replace(saves_page());
                                 }));
                             }};
-            it.tall = true, it.dim = info.damaged, it.detail = when + (info.frame_known ? "  \xC2\xB7  played " + std::string(played) : "");
+            it.tall = true, it.dim = info.damaged, it.detail = when + (info.frame_known ? tr("  \xC2\xB7  played ", "  \xC2\xB7  jogado ") + std::string(played) : "");
             if (std::error_code ec; std::filesystem::exists(tools::utf8_path(path.substr(0, path.size() - 6) + ".png"), ec))
                 it.image = path.substr(0, path.size() - 6) + ".png";
             p.items.push_back(std::move(it));
@@ -5849,6 +5985,42 @@ int main(int argc, char** argv) {
     };
     auto root_page = [&] {
         ui::MenuPage p{"", "", {}};
+#ifdef __ANDROID__
+        // A phone's menu: no network play, updates, reports to the original project, ROM set or the computer's folders;
+        // the arcade's test menu needs a keyboard, its service credit is the FICHA button.
+        p.items.push_back({"Continuar", "Volta para o jogo.", {}, {}, [&] { menu.close(); }});
+        if (boards == 1)
+            p.items.push_back({"Jogos salvos", "Carregar ou apagar um jogo salvo. O botão SALVAR guarda o jogo agora.", {}, {},
+                               [&] { menu.push(saves_page()); }});
+        p.items.push_back({"Imagem", "Resolução, formato da tela e filtros retrô.", {}, {}, [&] { menu.push(display_page()); }});
+        p.items.push_back({"Som", "Volume geral, efeitos e música.", {}, {}, [&] { menu.push(sound_page()); }});
+        // (the touch buttons are edited on the screen itself: SpikeoutActivity, message 0x8001)
+        const auto edit_touch = [] { SDL_SendAndroidMessage(0x8001, 0); };
+        if (gamepads.empty())
+            p.items.push_back({"Botões na tela", "Posição, tamanho e transparência dos botões de toque.", {}, {}, edit_touch});
+        else
+            p.items.push_back({"Controles", "Os botões na tela e os do seu controle.", {}, {}, [&, edit_touch] {
+                                   ui::MenuPage c{"Controles", "", {}};
+                                   c.items.push_back({"Botões na tela", "Posição, tamanho e transparência.", {}, {}, edit_touch});
+                                   c.items.push_back({"Botões do controle", "O que cada botão do controle faz.", {}, {},
+                                                      [&] { menu.push(controls_page(0)); }});
+                                   c.items.push_back(back_item());
+                                   menu.push(c);
+                               }});
+        p.items.push_back({"Dificuldade e regras", "Dificuldade, jogar sem ficha, região e som da demonstração.", {}, {},
+                           [&] { menu.push(arcade_page()); }});
+        p.items.push_back({"Reiniciar jogo", "Reinicia o fliperama, depois de confirmar.", {}, {}, [&] {
+                               menu.push(confirm_page("Reiniciar jogo", "Reiniciar? O que não foi salvo se perde.", "Reiniciar", [&] {
+                                   menu.close();
+                                   reset_game();
+                               }));
+                           }});
+        p.items.push_back({"Sair do jogo", "Guarda as configurações e fecha o jogo.", {}, {}, [&] {
+                               menu.close();
+                               running = false;
+                           }});
+        return p;
+#else
         // In a room (the menu closed with Esc doesn't leave it): first, and
         // selected when the menu opens, so Enter goes back to it.
         if (netgame)
@@ -5894,24 +6066,7 @@ int main(int argc, char** argv) {
         p.items.push_back({"Display", "Render scale, antialiasing, quads, the 3D renderer, CRT colours, screen filter, fullscreen.", {}, {},
                            [&] { menu.push(display_page()); }});
         p.items.push_back({"Sound", "The volumes, and the speakers: stereo, or the cabinet's front and rear apart.", {}, {}, [&] { menu.push(sound_page()); }});
-#ifdef __ANDROID__
-        // Android: the touch buttons' places and sizes, edited on the screen itself (SpikeoutActivity, message
-        // 0x8001); with a pad connected, its buttons too.
-        const auto edit_touch = [] { SDL_SendAndroidMessage(0x8001, 0); };
-        if (gamepads.empty())
-            p.items.push_back({"Controls", "Move and resize the touch buttons.", {}, {}, edit_touch});
-        else
-            p.items.push_back({"Controls", "The touch buttons, or your pad's.", {}, {}, [&, edit_touch] {
-                                   ui::MenuPage c{"Touch or pad", "", {}};
-                                   c.items.push_back({"Touch buttons", "Move and resize them.", {}, {}, edit_touch});
-                                   c.items.push_back({"Pad buttons", "What your pad's buttons do.", {}, {},
-                                                      [&] { menu.push(controls_page(0)); }});
-                                   c.items.push_back(back_item());
-                                   menu.push(c);
-                               }});
-#else
         p.items.push_back({"Controls", "Your keys or pad buttons.", {}, {}, [&] { menu.push(controls_page(0)); }});
-#endif
         if (!(netgame && netgame->running)) // (not in a network game: the same for everyone)
             p.items.push_back({"Game", "Reset, the arcade's test menu, a service credit.", {}, {}, [&] { menu.push(game_page()); }});
         p.items.push_back({"Quit", "Saves the settings and closes the game.", {}, {}, [&] {
@@ -5919,6 +6074,7 @@ int main(int argc, char** argv) {
                                running = false;
                            }});
         return p;
+#endif
     };
     make_root = root_page;
     bool menu_was_open = false;
@@ -6191,7 +6347,7 @@ int main(int argc, char** argv) {
                     menu.close();
                     pending_save = true;
                 } else if (boards == 1 && !shared.netplay && !shared.direct) {
-                    if (menu.top_name() != "Saves") menu.push(saves_page());
+                    if (menu.top_name() != kSavesPageName) menu.push(saves_page());
                 } else {
                     shared.say("SAVE STATES ARE FOR SINGLE-PLAYER GAMES");
                 }
@@ -6446,7 +6602,7 @@ int main(int argc, char** argv) {
         }
 #ifdef __ANDROID__
         // (the touch controls change with the menu, SpikeoutActivity: 0 closed, 1 open, 2 on the Saves page)
-        if (const int shows = !menu_open ? 0 : menu.top_name() == "Saves" ? 2 : 1; shows != touch_menu) {
+        if (const int shows = !menu_open ? 0 : menu.top_name() == kSavesPageName ? 2 : 1; shows != touch_menu) {
             touch_menu = shows;
             SDL_SendAndroidMessage(0x8000, shows);
         }

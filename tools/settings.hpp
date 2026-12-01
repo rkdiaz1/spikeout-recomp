@@ -112,8 +112,29 @@ struct Settings {
     std::array<std::array<int, kActions>, 2> pad_buttons{{kDefaultPad, kDefaultPad}};
     // Which pad each player has (SDL's GUID as text; empty or not connected: the first connected not taken)
     std::array<std::string, 2> pads;
+    // Android: which phone preset the file has had (phone_preset)
+    int phone_preset_done = 0;
     static Settings defaults() { return {}; }
 };
+
+// A phone (made for a Galaxy S24, 2340 x 1080): what its menu doesn't offer, fixed to what suits it, whatever an
+// earlier version's settings.ini says; and, once, the picture filling the screen at the recommended resolution
+// (both the player's to change afterwards).
+inline void phone_preset(Settings& s) {
+    s.antialiasing = 1, s.quads = false, s.smooth_motion = false; // (each much more work: heat)
+    s.gpu_3d = true, s.fullscreen = true;
+    s.layers_2d = 1, s.layers_softness = Settings{}.layers_softness;
+    s.speakers = 0;
+    s.show_net = false, s.check_updates = false;
+    s.send_reports = 0; // (nothing sent to the original project: this port isn't theirs)
+    if (s.phone_preset_done < 1) {
+        s.phone_preset_done = 1;
+        s.render_scale = 2;
+        s.picture_shape = 1; // the screen's own shape
+    }
+    s.render_scale = std::clamp(s.render_scale, 1, 3);
+    if (s.picture_shape != 0) s.picture_shape = 1;
+}
 
 // A player's name as the others see it (the owner's choice): up to
 // kNameLength of kNameLetters, lower case made upper, anything else left
@@ -167,6 +188,7 @@ inline Settings load_settings(const std::string& path) {
     auto get_bool = [&](const char* key, bool& out) {
         if (auto it = v.find(key); it != v.end()) out = it->second == "1" || it->second == "on" || it->second == "true";
     };
+    get("phone_preset", s.phone_preset_done, 0, 1);
     get("render_scale", s.render_scale, 0, 6);
     get("picture_shape", s.picture_shape, 0, 4);
     get("antialiasing", s.antialiasing, 1, 4);
@@ -217,6 +239,7 @@ inline Settings load_settings(const std::string& path) {
 inline std::string settings_text(const Settings& s) {
     std::ostringstream o;
     o << "# Spikeout recomp settings (the in-game menu writes this file)\n";
+    o << "phone_preset = " << s.phone_preset_done << "\n";
     o << "render_scale = " << s.render_scale << "\n";
     o << "picture_shape = " << s.picture_shape << "\n";
     o << "antialiasing = " << s.antialiasing << "\n";
