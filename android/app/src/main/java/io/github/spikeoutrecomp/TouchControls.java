@@ -426,11 +426,11 @@ public class TouchControls extends View {
         }
         gate.close();
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(faded(0xA0050608));
+        paint.setColor(faded(0x38101218));
         canvas.drawPath(gate, paint);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(R * 0.04f);
-        paint.setColor(faded(0xFF6B7080));
+        paint.setColor(faded(0x88C8CCD8));
         canvas.drawPath(gate, paint);
         // the shaft, from the middle to the ball
         paint.setStrokeCap(Paint.Cap.ROUND);
