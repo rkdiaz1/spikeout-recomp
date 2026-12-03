@@ -1238,4 +1238,28 @@ bool interpolate_camera(const Real3dScene& a, const Real3dScene& b, float t, Rea
     return ok;
 }
 
+// Big heads (a menu extra, drawing only): each model drawn on a body's head bone (the RAM's bone 2: the root, chest,
+// head) has its turn matrix scaled, so it grows about its own origin (the model's pivot, the neck's joint as drawn).
+// Found as body_key finds a limb: its turn the bone's and its place near the bone's. The game's own memory is not
+// touched, so hits, hit boxes and every network machine's game stay exactly as they were.
+std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
+    constexpr uint64_t kHeadBone = 2;
+    constexpr uint8_t kPlayerSlotsEnd = 4; // the bodies' slots: players 0-3, then the enemies (games/spikeofe_camera)
+    if (!(factor > 1.0f) || (scene.bodies.empty() && scene.bodies_before.empty())) return 0;
+    std::vector<Affine> unview(scene.viewports.size());
+    std::vector<bool> known(scene.viewports.size(), false);
+    for (size_t v = 0; v < scene.viewports.size(); ++v) known[v] = inverse(affine(scene.viewports[v].camera), unview[v]);
+    std::size_t scaled = 0;
+    for (Real3dScene::Model& model : scene.models) {
+        if (model.viewport >= known.size() || !known[model.viewport] || built_each_frame(model)) continue;
+        const uint64_t key = body_key(scene, unview[model.viewport] * affine(model.matrix));
+        if (key == kNoKey || ((key >> 32) & 0xFF) != kHeadBone) continue;
+        const uint8_t slot = static_cast<uint8_t>(key >> 40);
+        if ((who == 1 && slot < kPlayerSlotsEnd) || (who == 2 && slot >= kPlayerSlotsEnd)) continue;
+        for (size_t i = 0; i < 12; ++i) model.matrix.m[i] *= (i % 4 == 3) ? 1.0f : factor; // (the three columns' turn parts)
+        ++scaled;
+    }
+    return scaled;
+}
+
 } // namespace m3

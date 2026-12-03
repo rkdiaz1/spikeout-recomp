@@ -373,6 +373,7 @@ struct Shared {
     bool old_link = false; // --net-old-link: the link before the ring model (docs/fidelity.md)
     bool fog_over_nothing = false; // --fog-over-nothing: scroll fog with no 3D too, as Supermodel (docs/fidelity.md)
     std::atomic<bool> quads{false}; // draw quads whole
+    std::atomic<int> big_heads{0}, big_heads_who{0}; // the menu's Extras: bigger heads (drawing only)
     bool midi_burst = false;        // Supermodel's MIDI timing
     bool dma_instant = false;       // Real3D DMA done at once (Supermodel, MAME)
     bool sleep_pacing = false;      // board 0 sleeps between frames, not waits busy
@@ -1267,6 +1268,10 @@ void run_game(const m3::RomSet& roms, std::size_t index, m3::LinkRing* ring, too
         builder.build(bus.real3d(), gpu_frame.scene);
         model_names.tag(gpu_frame.scene);
         game_camera.read(bus.ram(), gpu_frame.scene); // (smooth motion's camera)
+        if (const int heads = shared.big_heads.load(); heads > 0) { // (Extras > Big heads: the drawing only)
+            static constexpr float kHeadSizes[] = {1.0f, 1.6f, 2.4f, 3.5f};
+            m3::scale_heads(gpu_frame.scene, kHeadSizes[std::min(heads, 3)], shared.big_heads_who.load());
+        }
         gpu_frame.extend = builder.extend();
         gpu_frame.bottom.assign(tilegen.bottom().begin(), tilegen.bottom().end());
         gpu_frame.top.assign(tilegen.top().begin(), tilegen.top().end());
@@ -3134,6 +3139,8 @@ int main(int argc, char** argv) {
     shared.rollback_frames = shared.rollback_wanted = net_rollback;
     shared.fog_over_nothing = fog_over_nothing;
     shared.quads = settings.quads;
+    shared.big_heads = settings.big_heads;
+    shared.big_heads_who = settings.big_heads_who;
     shared.midi_burst = midi_burst;
     shared.dma_instant = dma_instant;
 #ifdef __ANDROID__
@@ -5983,6 +5990,34 @@ int main(int argc, char** argv) {
         p.items.push_back({"No", "Nothing is sent. Problems are still saved here, for Report a problem.", {}, {}, [answer] { answer(0); }});
         return p;
     };
+#ifdef __ANDROID__
+    // Extras: fun changes to the drawing only (the game itself, its hits and saves, stay as they are; also fine online).
+    auto extras_page = [&] {
+        ui::MenuPage p{"Extras", "Só mudam o desenho. O jogo, os golpes e os saves não mudam.", {}};
+        p.items.push_back({"Cabeção", "Aumenta a cabeça dos lutadores: Desligado, Médio, Grande ou Gigante. Só visual.",
+                           [&] {
+                               static constexpr const char* kNames[] = {"Desligado", "Médio", "Grande", "Gigante"};
+                               return std::string(kNames[std::clamp(settings.big_heads, 0, 3)]);
+                           },
+                           [&](int d) {
+                               settings.big_heads = (settings.big_heads + (d < 0 ? 3 : 1)) % 4;
+                               shared.big_heads = settings.big_heads;
+                               changed();
+                           }});
+        p.items.push_back({"Cabeção em", "Quem fica com a cabeça grande: todos, só os inimigos ou só os jogadores.",
+                           [&] {
+                               static constexpr const char* kNames[] = {"Todos", "Só inimigos", "Só jogadores"};
+                               return std::string(kNames[std::clamp(settings.big_heads_who, 0, 2)]);
+                           },
+                           [&](int d) {
+                               settings.big_heads_who = (settings.big_heads_who + (d < 0 ? 2 : 1)) % 3;
+                               shared.big_heads_who = settings.big_heads_who;
+                               changed();
+                           }});
+        p.items.push_back(back_item());
+        return p;
+    };
+#endif
     auto root_page = [&] {
         ui::MenuPage p{"", "", {}};
 #ifdef __ANDROID__
@@ -6009,6 +6044,7 @@ int main(int argc, char** argv) {
                                }});
         p.items.push_back({"Dificuldade e regras", "Dificuldade, jogar sem ficha, região e som da demonstração.", {}, {},
                            [&] { menu.push(arcade_page()); }});
+        p.items.push_back({"Extras", "Brincadeiras só visuais, como o Cabeção.", {}, {}, [&] { menu.push(extras_page()); }});
         p.items.push_back({"Reiniciar jogo", "Reinicia o fliperama, depois de confirmar.", {}, {}, [&] {
                                menu.push(confirm_page("Reiniciar jogo", "Reiniciar? O que não foi salvo se perde.", "Reiniciar", [&] {
                                    menu.close();

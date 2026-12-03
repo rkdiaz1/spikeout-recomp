@@ -82,6 +82,8 @@ struct Settings {
     // arcade's own frames. The menu's Smooth motion; spikeout --smooth turns
     // it on for that run.
     bool smooth_motion = false;
+    // Big heads (the menu's Extras, drawing only): 0 off, 1-3 the size; who: 0 everyone, 1 enemies, 2 players.
+    int big_heads = 0, big_heads_who = 0;
     // Speakers (SpeakerSetup in spikeout.cpp): 0 stereo, 1 front and rear on one
     // output of four channels, 2 each pair on an output of its own (by name)
     int speakers = 0;
@@ -194,6 +196,8 @@ inline Settings load_settings(const std::string& path) {
     get("antialiasing", s.antialiasing, 1, 4);
     get_bool("quads", s.quads);
     get_bool("smooth_motion", s.smooth_motion);
+    get("big_heads", s.big_heads, 0, 3);
+    get("big_heads_who", s.big_heads_who, 0, 2);
     get_bool("gpu_3d", s.gpu_3d);
     get_bool("fullscreen", s.fullscreen);
     get("window_w", s.window_w, 0, 16384);
@@ -245,6 +249,8 @@ inline std::string settings_text(const Settings& s) {
     o << "antialiasing = " << s.antialiasing << "\n";
     o << "quads = " << (s.quads ? 1 : 0) << "\n";
     o << "smooth_motion = " << (s.smooth_motion ? 1 : 0) << "\n";
+    o << "big_heads = " << s.big_heads << "\n";
+    o << "big_heads_who = " << s.big_heads_who << "\n";
     o << "gpu_3d = " << (s.gpu_3d ? 1 : 0) << "\n";
     o << "fullscreen = " << (s.fullscreen ? 1 : 0) << "\n";
     o << "window_w = " << s.window_w << "\n";

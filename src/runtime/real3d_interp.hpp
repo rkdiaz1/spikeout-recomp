@@ -140,6 +140,11 @@ private:
     std::unique_ptr<Data> d_;
 };
 
+// Big heads (the menu's Extras, drawing only): the models drawn on the head bone of the bodies in `scene.bodies` grow by
+// `factor` about their own origin; who: 0 everyone, 1 enemies only, 2 players only. How many were scaled. A scene
+// that came out of this must not be scaled again.
+std::size_t scale_heads(Real3dScene& scene, float factor, int who);
+
 constexpr float kCameraJump = 1.0f;      // world units in a frame
 constexpr float kCameraTurnJump = 20.0f; // degrees in a frame
 constexpr float kModelMatch = 3.0f;      // world units in a frame (the docks' birds fly 1.6)
