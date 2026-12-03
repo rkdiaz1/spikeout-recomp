@@ -1305,15 +1305,44 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
                     if (n > 1e-12f)
                         for (size_t c = 0; c < 3; ++c) lift[c] = up[c] / n * 0.25f * (factor - 1.0f) * neck;
                 }
-        for (uint32_t p = model.first_polygon; p < model.first_polygon + model.polygon_count && p < scene.polygons.size(); ++p) {
-            const Real3dScene::Polygon& poly = scene.polygons[p];
-            for (uint32_t k = 0; k < poly.vertex_count && poly.first_vertex + k < scene.vertices.size(); ++k) {
-                Real3dScene::Vertex& vx = scene.vertices[poly.first_vertex + k];
-                vx.x = origin[0] + (vx.x - origin[0]) * factor + lift[0];
-                vx.y = origin[1] + (vx.y - origin[1]) * factor + lift[1];
-                vx.z = origin[2] + (vx.z - origin[2]) * factor + lift[2];
+        // The head's base is a flat cut where the body's own neck meets it: grown whole, the base became a wide shelf
+        // around the neck. So the growth tapers: none at the base, whole from a third of the way up, along the line
+        // from the pivot to the head's middle (any pose: bending over too), smoothly between.
+        const uint32_t last = std::min<uint32_t>(model.first_polygon + model.polygon_count, static_cast<uint32_t>(scene.polygons.size()));
+        auto each_vertex = [&](auto&& visit) {
+            for (uint32_t p = model.first_polygon; p < last; ++p) {
+                const Real3dScene::Polygon& poly = scene.polygons[p];
+                for (uint32_t k = 0; k < poly.vertex_count && poly.first_vertex + k < scene.vertices.size(); ++k)
+                    visit(scene.vertices[poly.first_vertex + k]);
             }
-        }
+        };
+        Vec3 sum{0, 0, 0};
+        size_t count = 0;
+        each_vertex([&](const Real3dScene::Vertex& vx) {
+            sum[0] += vx.x, sum[1] += vx.y, sum[2] += vx.z;
+            ++count;
+        });
+        if (count == 0) continue;
+        Vec3 axis{sum[0] / count - origin[0], sum[1] / count - origin[1], sum[2] / count - origin[2]};
+        const float axis_length = length(axis);
+        if (!(axis_length > 1e-6f)) continue;
+        for (float& c : axis) c /= axis_length;
+        float low = 1e30f, high = -1e30f;
+        each_vertex([&](const Real3dScene::Vertex& vx) {
+            const float h = dot({vx.x - origin[0], vx.y - origin[1], vx.z - origin[2]}, axis);
+            low = std::min(low, h);
+            high = std::max(high, h);
+        });
+        if (!(high - low > 1e-6f)) continue;
+        each_vertex([&](Real3dScene::Vertex& vx) {
+            const float h = dot({vx.x - origin[0], vx.y - origin[1], vx.z - origin[2]}, axis);
+            const float t = std::clamp((h - low) / (high - low) * 3.0f, 0.0f, 1.0f);
+            const float w = t * t * (3.0f - 2.0f * t); // 0 at the base, 1 a third of the way up
+            const float size = 1.0f + (factor - 1.0f) * w;
+            vx.x = origin[0] + (vx.x - origin[0]) * size + lift[0] * w;
+            vx.y = origin[1] + (vx.y - origin[1]) * size + lift[1] * w;
+            vx.z = origin[2] + (vx.z - origin[2]) * size + lift[2] * w;
+        });
         ++scaled;
     }
     return scaled;
