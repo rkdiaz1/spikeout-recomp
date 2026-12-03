@@ -1271,11 +1271,14 @@ uint64_t head_body_key(const Real3dScene& scene, const Affine& place) {
     return kNoKey;
 }
 
-// Big heads (a menu extra, drawing only): each model drawn on a body's head bone (the RAM's bone 2: the root, chest,
-// head) has its polygons' vertices (already in eye space: the renderer draws them as they are, never the model's
-// matrix) moved away from the model's origin by `factor`, so it grows about its pivot, the neck's joint as drawn.
-// Found as body_key finds a limb: its turn the bone's and its place near the bone's. The game's own memory is not
-// touched, so hits, hit boxes and every network machine's game stay exactly as they were.
+// Big heads (a menu extra, drawing only). The renderer draws the scene's polygons as built (never a model's matrix), so
+// the vertices are moved. Every model drawn on a body's head bone (the RAM's bone 2: the root, chest, head) is moved by
+// ONE warp for that body, so face, hair and hood stay as they were to each other (one warp each made hair sink into
+// the face): from the head bone's place, along the neck (chest bone to head bone), the distance out from the neck
+// grows by `factor`, tapering from nothing at the neck's end to whole a third of the way up the head (the head's base
+// is a flat cut where the body's own neck meets it: grown whole it became a wide shelf), and the head is lifted a
+// little as it grows. The game's own memory is not touched, so hits, hit boxes and every network machine's game stay
+// exactly as they were.
 std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
     constexpr uint64_t kHeadBone = 2;
     constexpr uint8_t kPlayerSlotsEnd = 4; // the bodies' slots: players 0-3, then the enemies (games/spikeofe_camera)
@@ -1283,7 +1286,7 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
     std::vector<Affine> unview(scene.viewports.size());
     std::vector<bool> known(scene.viewports.size(), false);
     for (size_t v = 0; v < scene.viewports.size(); ++v) known[v] = inverse(affine(scene.viewports[v].camera), unview[v]);
-    std::size_t scaled = 0;
+
     // Each model's body and bone first. A body none of whose models sits on bone 2 (a small body's rig may not be
     // ordered as the others', a guess) has its highest model's bone taken as the head instead.
     std::vector<uint64_t> keys(scene.models.size(), kNoKey);
@@ -1303,68 +1306,82 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
             top_bone[key_slot] = key_bone;
         }
     }
+
+    // The models of each body's head, and each body's warp.
+    struct Warp {
+        std::vector<size_t> models;
+        Vec3 pivot{0, 0, 0}, axis{0, 1, 0}, lift{0, 0, 0};
+        float neck = 0, top = 0;
+        bool ok = false;
+    };
+    std::unordered_map<uint8_t, Warp> warps;
     for (size_t i = 0; i < scene.models.size(); ++i) {
-        const Real3dScene::Model& model = scene.models[i];
-        const uint64_t key = keys[i];
-        if (key == kNoKey) continue;
-        const uint8_t slot = static_cast<uint8_t>(key >> 40);
+        if (keys[i] == kNoKey) continue;
+        const uint8_t slot = static_cast<uint8_t>(keys[i] >> 40);
         const uint64_t head_bone = has_head[slot] ? kHeadBone : top_bone[slot];
-        if (((key >> 32) & 0xFF) != head_bone) continue;
+        if (((keys[i] >> 32) & 0xFF) != head_bone) continue;
         if ((who == 1 && slot < kPlayerSlotsEnd) || (who == 2 && slot >= kPlayerSlotsEnd)) continue;
-        const Vec3 origin = translation(model.matrix);
-        // Lifted a little as it grows (a quarter of the neck's length for each whole size over the body's): a big head
-        // grown about its pivot sank into the shoulders. The neck: the chest bone to the head bone; up: the world's
-        // (+y, the game's height) through the viewport's camera.
-        Vec3 lift{0, 0, 0};
-        for (const auto* bodies : {&scene.bodies, &scene.bodies_before})
-            for (const Real3dScene::GameBody& body : *bodies)
-                if (body.slot == slot && lift[0] == 0 && lift[1] == 0 && lift[2] == 0) {
-                    const auto &chest = body.bones[1], &head = body.bones[2];
-                    const float neck = distance({chest[9], chest[10], chest[11]}, {head[9], head[10], head[11]});
-                    Vec3 up = m3::apply(linear(scene.viewports[model.viewport].camera), {0, 1, 0});
-                    const float n = length(up);
-                    if (n > 1e-12f)
-                        for (size_t c = 0; c < 3; ++c) lift[c] = up[c] / n * 0.25f * (factor - 1.0f) * neck;
+        Warp& warp = warps[slot];
+        if (warp.models.empty()) {
+            // the neck, in eye space, from the body's own bones
+            for (const auto* bodies : {&scene.bodies, &scene.bodies_before}) {
+                for (const Real3dScene::GameBody& body : *bodies) {
+                    if (body.slot != slot || warp.ok) continue;
+                    const int parent = kBoneParent[head_bone];
+                    if (parent < 0) continue;
+                    const auto &from = body.bones[static_cast<size_t>(parent)], &to = body.bones[head_bone];
+                    const Affine view = affine(scene.viewports[scene.models[i].viewport].camera);
+                    const Vec3 a = (view * Affine{Mat3{}, {from[9], from[10], from[11]}}).t;
+                    const Vec3 b = (view * Affine{Mat3{}, {to[9], to[10], to[11]}}).t;
+                    Vec3 axis{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+                    const float n = length(axis);
+                    if (!(n > 1e-6f)) continue;
+                    for (float& c : axis) c /= n;
+                    warp.pivot = b;
+                    warp.axis = axis;
+                    warp.neck = n;
+                    const Vec3 up = m3::apply(linear(scene.viewports[scene.models[i].viewport].camera), {0, 1, 0});
+                    const float un = length(up);
+                    if (un > 1e-12f)
+                        for (size_t c = 0; c < 3; ++c) warp.lift[c] = up[c] / un * 0.25f * (factor - 1.0f) * n;
+                    warp.ok = true;
                 }
-        // The head's base is a flat cut where the body's own neck meets it: grown whole, the base became a wide shelf
-        // around the neck. So the growth tapers: none at the base, whole from a third of the way up, along the line
-        // from the pivot to the head's middle (any pose: bending over too), smoothly between.
-        const uint32_t last = std::min<uint32_t>(model.first_polygon + model.polygon_count, static_cast<uint32_t>(scene.polygons.size()));
+            }
+        }
+        warp.models.push_back(i);
+    }
+
+    std::size_t scaled = 0;
+    for (auto& entry : warps) {
+        Warp& warp = entry.second;
+        if (!warp.ok) continue;
         auto each_vertex = [&](auto&& visit) {
-            for (uint32_t p = model.first_polygon; p < last; ++p) {
-                const Real3dScene::Polygon& poly = scene.polygons[p];
-                for (uint32_t k = 0; k < poly.vertex_count && poly.first_vertex + k < scene.vertices.size(); ++k)
-                    visit(scene.vertices[poly.first_vertex + k]);
+            for (const size_t i : warp.models) {
+                const Real3dScene::Model& model = scene.models[i];
+                const uint32_t last = std::min<uint32_t>(model.first_polygon + model.polygon_count, static_cast<uint32_t>(scene.polygons.size()));
+                for (uint32_t p = model.first_polygon; p < last; ++p) {
+                    const Real3dScene::Polygon& poly = scene.polygons[p];
+                    for (uint32_t k = 0; k < poly.vertex_count && poly.first_vertex + k < scene.vertices.size(); ++k)
+                        visit(scene.vertices[poly.first_vertex + k]);
+                }
             }
         };
-        Vec3 sum{0, 0, 0};
-        size_t count = 0;
+        float top = 0;
         each_vertex([&](const Real3dScene::Vertex& vx) {
-            sum[0] += vx.x, sum[1] += vx.y, sum[2] += vx.z;
-            ++count;
+            top = std::max(top, dot({vx.x - warp.pivot[0], vx.y - warp.pivot[1], vx.z - warp.pivot[2]}, warp.axis));
         });
-        if (count == 0) continue;
-        Vec3 axis{sum[0] / count - origin[0], sum[1] / count - origin[1], sum[2] / count - origin[2]};
-        const float axis_length = length(axis);
-        if (!(axis_length > 1e-6f)) continue;
-        for (float& c : axis) c /= axis_length;
-        float low = 1e30f, high = -1e30f;
-        each_vertex([&](const Real3dScene::Vertex& vx) {
-            const float h = dot({vx.x - origin[0], vx.y - origin[1], vx.z - origin[2]}, axis);
-            low = std::min(low, h);
-            high = std::max(high, h);
-        });
-        if (!(high - low > 1e-6f)) continue;
+        if (!(top > 1e-6f)) continue;
         each_vertex([&](Real3dScene::Vertex& vx) {
-            const float h = dot({vx.x - origin[0], vx.y - origin[1], vx.z - origin[2]}, axis);
-            const float t = std::clamp((h - low) / (high - low) * 3.0f, 0.0f, 1.0f);
-            const float w = t * t * (3.0f - 2.0f * t); // 0 at the base, 1 a third of the way up
+            const Vec3 d{vx.x - warp.pivot[0], vx.y - warp.pivot[1], vx.z - warp.pivot[2]};
+            const float h = dot(d, warp.axis);
+            const float t = std::clamp(h / top * 3.0f, 0.0f, 1.0f);
+            const float w = t * t * (3.0f - 2.0f * t); // 0 at the neck's end (and below: hair hanging down stays), 1 a third up
             const float size = 1.0f + (factor - 1.0f) * w;
-            vx.x = origin[0] + (vx.x - origin[0]) * size + lift[0] * w;
-            vx.y = origin[1] + (vx.y - origin[1]) * size + lift[1] * w;
-            vx.z = origin[2] + (vx.z - origin[2]) * size + lift[2] * w;
+            vx.x = warp.pivot[0] + d[0] * size + warp.lift[0] * w;
+            vx.y = warp.pivot[1] + d[1] * size + warp.lift[1] * w;
+            vx.z = warp.pivot[2] + d[2] * size + warp.lift[2] * w;
         });
-        ++scaled;
+        scaled += warp.models.size();
     }
     return scaled;
 }
