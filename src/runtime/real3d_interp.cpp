@@ -1284,11 +1284,32 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
     std::vector<bool> known(scene.viewports.size(), false);
     for (size_t v = 0; v < scene.viewports.size(); ++v) known[v] = inverse(affine(scene.viewports[v].camera), unview[v]);
     std::size_t scaled = 0;
-    for (const Real3dScene::Model& model : scene.models) {
+    // Each model's body and bone first. A body none of whose models sits on bone 2 (a small body's rig may not be
+    // ordered as the others', a guess) has its highest model's bone taken as the head instead.
+    std::vector<uint64_t> keys(scene.models.size(), kNoKey);
+    std::unordered_map<uint8_t, float> top_y; // by slot: the highest place of a matched model
+    std::unordered_map<uint8_t, uint8_t> top_bone;
+    std::unordered_map<uint8_t, bool> has_head;
+    for (size_t i = 0; i < scene.models.size(); ++i) {
+        const Real3dScene::Model& model = scene.models[i];
         if (model.viewport >= known.size() || !known[model.viewport] || built_each_frame(model)) continue;
-        const uint64_t key = head_body_key(scene, unview[model.viewport] * affine(model.matrix));
-        if (key == kNoKey || ((key >> 32) & 0xFF) != kHeadBone) continue;
+        const Affine world = unview[model.viewport] * affine(model.matrix);
+        keys[i] = head_body_key(scene, world);
+        if (keys[i] == kNoKey) continue;
+        const uint8_t key_slot = static_cast<uint8_t>(keys[i] >> 40), key_bone = static_cast<uint8_t>(keys[i] >> 32);
+        if (key_bone == kHeadBone) has_head[key_slot] = true;
+        if (key_bone != 0 && (!top_y.count(key_slot) || world.t[1] > top_y[key_slot])) {
+            top_y[key_slot] = world.t[1];
+            top_bone[key_slot] = key_bone;
+        }
+    }
+    for (size_t i = 0; i < scene.models.size(); ++i) {
+        const Real3dScene::Model& model = scene.models[i];
+        const uint64_t key = keys[i];
+        if (key == kNoKey) continue;
         const uint8_t slot = static_cast<uint8_t>(key >> 40);
+        const uint64_t head_bone = has_head[slot] ? kHeadBone : top_bone[slot];
+        if (((key >> 32) & 0xFF) != head_bone) continue;
         if ((who == 1 && slot < kPlayerSlotsEnd) || (who == 2 && slot >= kPlayerSlotsEnd)) continue;
         const Vec3 origin = translation(model.matrix);
         // Lifted a little as it grows (a quarter of the neck's length for each whole size over the body's): a big head
