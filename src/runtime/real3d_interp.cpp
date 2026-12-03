@@ -1275,9 +1275,9 @@ uint64_t head_body_key(const Real3dScene& scene, const Affine& place) {
 // the vertices are moved. Every model drawn on a body's head bone (the RAM's bone 2: the root, chest, head) is moved by
 // ONE warp for that body, so face, hair and hood stay as they were to each other (one warp each made hair sink into
 // the face): from the head bone's place, along the neck (chest bone to head bone), the distance out from the neck
-// grows by `factor`, tapering from nothing at the neck's end to whole a third of the way up the head (the head's base
-// is a flat cut where the body's own neck meets it: grown whole it became a wide shelf), and the head is lifted a
-// little as it grows. The game's own memory is not touched, so hits, hit boxes and every network machine's game stay
+// grows by `factor`, tapering from nothing at the head's base to whole a third of the way up (the base is a flat cut
+// where the body's own neck meets it: grown whole it became a wide shelf), from the base up (grown from the neck's
+// end the head rose off the body: long necks). The game's own memory is not touched, so hits, hit boxes and every network machine's game stay
 // exactly as they were.
 std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
     constexpr uint64_t kHeadBone = 2;
@@ -1310,7 +1310,7 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
     // The models of each body's head, and each body's warp.
     struct Warp {
         std::vector<size_t> models;
-        Vec3 pivot{0, 0, 0}, axis{0, 1, 0}, lift{0, 0, 0};
+        Vec3 pivot{0, 0, 0}, axis{0, 1, 0};
         float neck = 0, top = 0;
         bool ok = false;
     };
@@ -1340,10 +1340,6 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
                     warp.pivot = b;
                     warp.axis = axis;
                     warp.neck = n;
-                    const Vec3 up = m3::apply(linear(scene.viewports[scene.models[i].viewport].camera), {0, 1, 0});
-                    const float un = length(up);
-                    if (un > 1e-12f)
-                        for (size_t c = 0; c < 3; ++c) warp.lift[c] = up[c] / un * 0.25f * (factor - 1.0f) * n;
                     warp.ok = true;
                 }
             }
@@ -1366,20 +1362,31 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
                 }
             }
         };
-        float top = 0;
+        // How far up the neck's line the head's own base is: the vertices' heights above the neck's end, a tenth of
+        // them lower than that (the chin, the neck stub; hair hanging down is the lowest). Grown from there, so the
+        // head's base stays on the neck (grown from the neck's end the whole head rose off it: long necks).
+        std::vector<float> heights;
         each_vertex([&](const Real3dScene::Vertex& vx) {
-            top = std::max(top, dot({vx.x - warp.pivot[0], vx.y - warp.pivot[1], vx.z - warp.pivot[2]}, warp.axis));
+            heights.push_back(dot({vx.x - warp.pivot[0], vx.y - warp.pivot[1], vx.z - warp.pivot[2]}, warp.axis));
         });
-        if (!(top > 1e-6f)) continue;
+        if (heights.empty()) continue;
+        const size_t tenth = heights.size() / 10;
+        std::nth_element(heights.begin(), heights.begin() + static_cast<std::ptrdiff_t>(tenth), heights.end());
+        const float base = std::max(0.0f, heights[tenth]);
+        const float top = *std::max_element(heights.begin(), heights.end());
+        if (!(top - base > 1e-6f)) continue;
         each_vertex([&](Real3dScene::Vertex& vx) {
             const Vec3 d{vx.x - warp.pivot[0], vx.y - warp.pivot[1], vx.z - warp.pivot[2]};
             const float h = dot(d, warp.axis);
-            const float t = std::clamp(h / top * 3.0f, 0.0f, 1.0f);
-            const float w = t * t * (3.0f - 2.0f * t); // 0 at the neck's end (and below: hair hanging down stays), 1 a third up
+            const float t = std::clamp((h - base) / (top - base) * 3.0f, 0.0f, 1.0f);
+            const float w = t * t * (3.0f - 2.0f * t); // 0 at the head's base (and below), 1 a third of the way up
             const float size = 1.0f + (factor - 1.0f) * w;
-            vx.x = warp.pivot[0] + d[0] * size + warp.lift[0] * w;
-            vx.y = warp.pivot[1] + d[1] * size + warp.lift[1] * w;
-            vx.z = warp.pivot[2] + d[2] * size + warp.lift[2] * w;
+            const float along = h > base ? base + (h - base) * size : h; // up the neck's line, from the base
+            float* at[3] = {&vx.x, &vx.y, &vx.z};
+            for (size_t c = 0; c < 3; ++c) {
+                const float out = d[c] - warp.axis[c] * h; // out from the neck's line
+                *at[c] = warp.pivot[c] + warp.axis[c] * along + out * size;
+            }
         });
         scaled += warp.models.size();
     }
