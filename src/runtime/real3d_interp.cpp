@@ -1258,13 +1258,27 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
         const uint8_t slot = static_cast<uint8_t>(key >> 40);
         if ((who == 1 && slot < kPlayerSlotsEnd) || (who == 2 && slot >= kPlayerSlotsEnd)) continue;
         const Vec3 origin = translation(model.matrix);
+        // Lifted a little as it grows (a quarter of the neck's length for each whole size over the body's): a big head
+        // grown about its pivot sank into the shoulders. The neck: the chest bone to the head bone; up: the world's
+        // (+y, the game's height) through the viewport's camera.
+        Vec3 lift{0, 0, 0};
+        for (const auto* bodies : {&scene.bodies, &scene.bodies_before})
+            for (const Real3dScene::GameBody& body : *bodies)
+                if (body.slot == slot && lift[0] == 0 && lift[1] == 0 && lift[2] == 0) {
+                    const auto &chest = body.bones[1], &head = body.bones[2];
+                    const float neck = distance({chest[9], chest[10], chest[11]}, {head[9], head[10], head[11]});
+                    Vec3 up = m3::apply(linear(scene.viewports[model.viewport].camera), {0, 1, 0});
+                    const float n = length(up);
+                    if (n > 1e-12f)
+                        for (size_t c = 0; c < 3; ++c) lift[c] = up[c] / n * 0.25f * (factor - 1.0f) * neck;
+                }
         for (uint32_t p = model.first_polygon; p < model.first_polygon + model.polygon_count && p < scene.polygons.size(); ++p) {
             const Real3dScene::Polygon& poly = scene.polygons[p];
             for (uint32_t k = 0; k < poly.vertex_count && poly.first_vertex + k < scene.vertices.size(); ++k) {
                 Real3dScene::Vertex& vx = scene.vertices[poly.first_vertex + k];
-                vx.x = origin[0] + (vx.x - origin[0]) * factor;
-                vx.y = origin[1] + (vx.y - origin[1]) * factor;
-                vx.z = origin[2] + (vx.z - origin[2]) * factor;
+                vx.x = origin[0] + (vx.x - origin[0]) * factor + lift[0];
+                vx.y = origin[1] + (vx.y - origin[1]) * factor + lift[1];
+                vx.z = origin[2] + (vx.z - origin[2]) * factor + lift[2];
             }
         }
         ++scaled;
