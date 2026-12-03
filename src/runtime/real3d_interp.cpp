@@ -1238,6 +1238,39 @@ bool interpolate_camera(const Real3dScene& a, const Real3dScene& b, float t, Rea
     return ok;
 }
 
+// body_key for the heads, with each bone's turn taken without its size: a small body (a child) may carry its size in
+// its bones' matrices, and then its turn never equalled a model's (a rotation only) as body_key asks.
+uint64_t head_body_key(const Real3dScene& scene, const Affine& place) {
+    if (scene.bodies.empty() && scene.bodies_before.empty()) return kNoKey;
+    Parts parts{};
+    if (!decompose(place.l, parts) || parts.mirrored) return kNoKey;
+    const Mat3 r = rotation(parts.q);
+    for (const auto* bodies : {&scene.bodies_before, &scene.bodies}) {
+        uint64_t key = kNoKey;
+        float nearest = kBoneReach;
+        for (const Real3dScene::GameBody& body : *bodies)
+            for (size_t bone = 0; bone < body.bones.size(); ++bone) {
+                const auto& m = body.bones[bone];
+                const float dt = distance(place.t, {m[9], m[10], m[11]});
+                if (dt >= nearest) continue;
+                bool same = true;
+                for (size_t c = 0; c < 3 && same; ++c) {
+                    const float size = length(Vec3{m[c * 3], m[c * 3 + 1], m[c * 3 + 2]});
+                    if (!(size > 1e-6f)) {
+                        same = false;
+                        break;
+                    }
+                    for (size_t row = 0; row < 3 && same; ++row) same = std::fabs(r[c][row] - m[c * 3 + row] / size) < kBoneTurn;
+                }
+                if (!same) continue;
+                nearest = dt;
+                key = uint64_t{body.slot} << 40 | uint64_t{bone} << 32;
+            }
+        if (key != kNoKey) return key;
+    }
+    return kNoKey;
+}
+
 // Big heads (a menu extra, drawing only): each model drawn on a body's head bone (the RAM's bone 2: the root, chest,
 // head) has its polygons' vertices (already in eye space: the renderer draws them as they are, never the model's
 // matrix) moved away from the model's origin by `factor`, so it grows about its pivot, the neck's joint as drawn.
@@ -1253,7 +1286,7 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
     std::size_t scaled = 0;
     for (const Real3dScene::Model& model : scene.models) {
         if (model.viewport >= known.size() || !known[model.viewport] || built_each_frame(model)) continue;
-        const uint64_t key = body_key(scene, unview[model.viewport] * affine(model.matrix));
+        const uint64_t key = head_body_key(scene, unview[model.viewport] * affine(model.matrix));
         if (key == kNoKey || ((key >> 32) & 0xFF) != kHeadBone) continue;
         const uint8_t slot = static_cast<uint8_t>(key >> 40);
         if ((who == 1 && slot < kPlayerSlotsEnd) || (who == 2 && slot >= kPlayerSlotsEnd)) continue;

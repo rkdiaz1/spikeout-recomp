@@ -1269,8 +1269,8 @@ void run_game(const m3::RomSet& roms, std::size_t index, m3::LinkRing* ring, too
         model_names.tag(gpu_frame.scene);
         game_camera.read(bus.ram(), gpu_frame.scene); // (smooth motion's camera)
         if (const int heads = shared.big_heads.load(); heads > 0) { // (Extras > Big heads: the drawing only)
-            static constexpr float kHeadSizes[] = {1.0f, 1.6f, 2.4f, 3.5f};
-            m3::scale_heads(gpu_frame.scene, kHeadSizes[std::min(heads, 3)], shared.big_heads_who.load());
+            static constexpr float kHeadSizes[] = {1.0f, 1.4f, 1.9f};
+            m3::scale_heads(gpu_frame.scene, kHeadSizes[std::min(heads, 2)], shared.big_heads_who.load());
         }
         gpu_frame.extend = builder.extend();
         gpu_frame.bottom.assign(tilegen.bottom().begin(), tilegen.bottom().end());
@@ -5998,13 +5998,13 @@ int main(int argc, char** argv) {
     // Extras: fun changes to the drawing only (the game itself, its hits and saves, stay as they are; also fine online).
     auto extras_page = [&] {
         ui::MenuPage p{"Extras", "Só mudam o desenho. O jogo, os golpes e os saves não mudam.", {}};
-        p.items.push_back({"Cabeção", "Aumenta a cabeça dos lutadores: Desligado, Médio, Grande ou Gigante. Só visual.",
+        p.items.push_back({"Cabeção", "Aumenta a cabeça dos lutadores: Desligado, Médio ou Grande. Só visual.",
                            [&] {
-                               static constexpr const char* kNames[] = {"Desligado", "Médio", "Grande", "Gigante"};
-                               return std::string(kNames[std::clamp(settings.big_heads, 0, 3)]);
+                               static constexpr const char* kNames[] = {"Desligado", "Médio", "Grande"};
+                               return std::string(kNames[std::clamp(settings.big_heads, 0, 2)]);
                            },
                            [&](int d) {
-                               settings.big_heads = (settings.big_heads + (d < 0 ? 3 : 1)) % 4;
+                               settings.big_heads = (std::min(settings.big_heads, 2) + (d < 0 ? 2 : 1)) % 3;
                                shared.big_heads = settings.big_heads;
                                changed();
                            }});
