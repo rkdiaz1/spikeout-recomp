@@ -4614,6 +4614,7 @@ int main(int argc, char** argv) {
                                    s.set_difficulty(std::clamp(now + d, 0, 4));
                                    arcade_changed = true;
                                }});
+#ifndef __ANDROID__ // (a phone keeps the game's own country, Export: no warning screen, nothing to choose)
             p.items.push_back({tr("Region", "Região"),
                                tr("The arcade's country: Japan, U.S.A., Export (this ROM set's own) or Australia. The "
                                   "game's own setting, which its test menu shows but doesn't let the operator change.",
@@ -4630,6 +4631,7 @@ int main(int argc, char** argv) {
                                    s.set_country(std::clamp(now + d, 1, 4));
                                    arcade_changed = true;
                                }});
+#endif
             p.items.push_back({tr("Free play", "Jogar sem ficha"),
                                tr("Start and continue without coins: the arcade's own COIN/CREDIT SETTING #27. Off, "
                                   "back to its default, a coin a credit.",
@@ -4643,6 +4645,7 @@ int main(int argc, char** argv) {
                                    s.set_free_play(!s.free_play());
                                    arcade_changed = true;
                                }});
+#ifndef __ANDROID__ // (and the demo's sound stays on, as the game ships: the volume is in Som)
             p.items.push_back({tr("Demo sound", "Som na demonstração"),
                                tr("Sound in the demo between games (the test menu's ADVERTISE SOUND).",
                                   "O som das cenas que passam entre as partidas."),
@@ -4655,6 +4658,7 @@ int main(int argc, char** argv) {
                                    s.set_advertise_sound(!s.advertise_sound());
                                    arcade_changed = true;
                                }});
+#endif
         }
         p.items.push_back(back_item());
         return p;
@@ -6042,7 +6046,7 @@ int main(int argc, char** argv) {
                                    c.items.push_back(back_item());
                                    menu.push(c);
                                }});
-        p.items.push_back({"Dificuldade e regras", "Dificuldade, jogar sem ficha, região e som da demonstração.", {}, {},
+        p.items.push_back({"Dificuldade e regras", "Dificuldade e jogar sem ficha.", {}, {},
                            [&] { menu.push(arcade_page()); }});
         p.items.push_back({"Extras", "Brincadeiras só visuais, como o Cabeção.", {}, {}, [&] { menu.push(extras_page()); }});
         p.items.push_back({"Reiniciar jogo", "Reinicia o fliperama, depois de confirmar.", {}, {}, [&] {

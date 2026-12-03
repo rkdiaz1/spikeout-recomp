@@ -1239,7 +1239,8 @@ bool interpolate_camera(const Real3dScene& a, const Real3dScene& b, float t, Rea
 }
 
 // Big heads (a menu extra, drawing only): each model drawn on a body's head bone (the RAM's bone 2: the root, chest,
-// head) has its turn matrix scaled, so it grows about its own origin (the model's pivot, the neck's joint as drawn).
+// head) has its polygons' vertices (already in eye space: the renderer draws them as they are, never the model's
+// matrix) moved away from the model's origin by `factor`, so it grows about its pivot, the neck's joint as drawn.
 // Found as body_key finds a limb: its turn the bone's and its place near the bone's. The game's own memory is not
 // touched, so hits, hit boxes and every network machine's game stay exactly as they were.
 std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
@@ -1250,13 +1251,22 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
     std::vector<bool> known(scene.viewports.size(), false);
     for (size_t v = 0; v < scene.viewports.size(); ++v) known[v] = inverse(affine(scene.viewports[v].camera), unview[v]);
     std::size_t scaled = 0;
-    for (Real3dScene::Model& model : scene.models) {
+    for (const Real3dScene::Model& model : scene.models) {
         if (model.viewport >= known.size() || !known[model.viewport] || built_each_frame(model)) continue;
         const uint64_t key = body_key(scene, unview[model.viewport] * affine(model.matrix));
         if (key == kNoKey || ((key >> 32) & 0xFF) != kHeadBone) continue;
         const uint8_t slot = static_cast<uint8_t>(key >> 40);
         if ((who == 1 && slot < kPlayerSlotsEnd) || (who == 2 && slot >= kPlayerSlotsEnd)) continue;
-        for (size_t i = 0; i < 12; ++i) model.matrix.m[i] *= (i % 4 == 3) ? 1.0f : factor; // (the three columns' turn parts)
+        const Vec3 origin = translation(model.matrix);
+        for (uint32_t p = model.first_polygon; p < model.first_polygon + model.polygon_count && p < scene.polygons.size(); ++p) {
+            const Real3dScene::Polygon& poly = scene.polygons[p];
+            for (uint32_t k = 0; k < poly.vertex_count && poly.first_vertex + k < scene.vertices.size(); ++k) {
+                Real3dScene::Vertex& vx = scene.vertices[poly.first_vertex + k];
+                vx.x = origin[0] + (vx.x - origin[0]) * factor;
+                vx.y = origin[1] + (vx.y - origin[1]) * factor;
+                vx.z = origin[2] + (vx.z - origin[2]) * factor;
+            }
+        }
         ++scaled;
     }
     return scaled;
