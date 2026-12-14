@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -1307,12 +1308,11 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
         }
     }
 
-    // The models of each body's head, and each body's warp.
+    // The models of each body's head. Only which models they are comes from the bones; where they are, and so the
+    // point they grow about, comes from the vertices of this very picture: the bones may be a frame ahead of or behind
+    // what was drawn, and a point taken from them jumped about as the body moved (the head stretched like elastic).
     struct Warp {
         std::vector<size_t> models;
-        Vec3 pivot{0, 0, 0}, axis{0, 1, 0};
-        float neck = 0, top = 0;
-        bool ok = false;
     };
     std::unordered_map<uint8_t, Warp> warps;
     for (size_t i = 0; i < scene.models.size(); ++i) {
@@ -1321,36 +1321,12 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
         const uint64_t head_bone = has_head[slot] ? kHeadBone : top_bone[slot];
         if (((keys[i] >> 32) & 0xFF) != head_bone) continue;
         if ((who == 1 && slot < kPlayerSlotsEnd) || (who == 2 && slot >= kPlayerSlotsEnd)) continue;
-        Warp& warp = warps[slot];
-        if (warp.models.empty()) {
-            // the neck, in eye space, from the body's own bones
-            for (const auto* bodies : {&scene.bodies, &scene.bodies_before}) {
-                for (const Real3dScene::GameBody& body : *bodies) {
-                    if (body.slot != slot || warp.ok) continue;
-                    const int parent = kBoneParent[head_bone];
-                    if (parent < 0) continue;
-                    const auto &from = body.bones[static_cast<size_t>(parent)], &to = body.bones[head_bone];
-                    const Affine view = affine(scene.viewports[scene.models[i].viewport].camera);
-                    const Vec3 a = (view * Affine{Mat3{}, {from[9], from[10], from[11]}}).t;
-                    const Vec3 b = (view * Affine{Mat3{}, {to[9], to[10], to[11]}}).t;
-                    Vec3 axis{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-                    const float n = length(axis);
-                    if (!(n > 1e-6f)) continue;
-                    for (float& c : axis) c /= n;
-                    warp.pivot = b;
-                    warp.axis = axis;
-                    warp.neck = n;
-                    warp.ok = true;
-                }
-            }
-        }
-        warp.models.push_back(i);
+        warps[slot].models.push_back(i);
     }
 
     std::size_t scaled = 0;
     for (auto& entry : warps) {
         Warp& warp = entry.second;
-        if (!warp.ok) continue;
         auto each_vertex = [&](auto&& visit) {
             for (const size_t i : warp.models) {
                 const Real3dScene::Model& model = scene.models[i];
@@ -1362,33 +1338,34 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
                 }
             }
         };
-        // How far up the neck's line the head's own base is: the vertices' heights above the neck's end, a tenth of
-        // them lower than that (the chin, the neck stub; hair hanging down is the lowest). Grown from there, so the
-        // head's base stays on the neck (grown from the neck's end the whole head rose off it: long necks).
-        std::vector<float> heights;
+        // The head grows the same all ways (the same face, bigger) about its own base: the middle of its lowest vertices
+        // (a few in a hundred, by height in the world; the chin, with hair hanging lower skipped), so the head does
+        // not rise off the neck.
+        const Vec3 up = m3::apply(linear(scene.viewports[scene.models[warp.models.front()].viewport].camera), {0, 1, 0});
+        const float up_length = length(up);
+        if (!(up_length > 1e-12f)) continue;
+        const Vec3 down{-up[0] / up_length, -up[1] / up_length, -up[2] / up_length};
+        std::vector<float> depth; // how low each vertex is
+        each_vertex([&](const Real3dScene::Vertex& vx) { depth.push_back(dot({vx.x, vx.y, vx.z}, down)); });
+        if (depth.empty()) continue;
+        const size_t few = std::max<size_t>(1, depth.size() / 33);
+        std::vector<float> sorted = depth;
+        std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(few) - 1, sorted.end(), std::greater<float>());
+        const float limit = sorted[few - 1]; // the lowest few's height
+        Vec3 sum{0, 0, 0};
+        size_t count = 0, at = 0;
         each_vertex([&](const Real3dScene::Vertex& vx) {
-            heights.push_back(dot({vx.x - warp.pivot[0], vx.y - warp.pivot[1], vx.z - warp.pivot[2]}, warp.axis));
-        });
-        if (heights.empty()) continue;
-        const size_t tenth = heights.size() / 10;
-        std::nth_element(heights.begin(), heights.begin() + static_cast<std::ptrdiff_t>(tenth), heights.end());
-        const float base = std::max(0.0f, heights[tenth]);
-        const float top = *std::max_element(heights.begin(), heights.end());
-        if (!(top - base > 1e-6f)) continue;
-        each_vertex([&](Real3dScene::Vertex& vx) {
-            const Vec3 d{vx.x - warp.pivot[0], vx.y - warp.pivot[1], vx.z - warp.pivot[2]};
-            const float h = dot(d, warp.axis);
-            // The face above the base is scaled the same all ways (the same face, bigger: tapering the height as well
-            // stretched it down); only the width tapers, over the lowest part of the head (the chin and the neck stub:
-            // the base is a flat cut where the body's own neck meets it, and grown whole it became a wide shelf).
-            const float t = std::clamp((h - base) / ((top - base) * 0.15f), 0.0f, 1.0f);
-            const float width = 1.0f + (factor - 1.0f) * t * t * (3.0f - 2.0f * t);
-            const float along = h > base ? base + (h - base) * factor : h; // up the neck's line, from the base
-            float* at[3] = {&vx.x, &vx.y, &vx.z};
-            for (size_t c = 0; c < 3; ++c) {
-                const float out = d[c] - warp.axis[c] * h; // out from the neck's line
-                *at[c] = warp.pivot[c] + warp.axis[c] * along + out * width;
+            if (depth[at++] >= limit) {
+                sum[0] += vx.x, sum[1] += vx.y, sum[2] += vx.z;
+                ++count;
             }
+        });
+        if (count == 0) continue;
+        const Vec3 point{sum[0] / count, sum[1] / count, sum[2] / count};
+        each_vertex([&](Real3dScene::Vertex& vx) {
+            vx.x = point[0] + (vx.x - point[0]) * factor;
+            vx.y = point[1] + (vx.y - point[1]) * factor;
+            vx.z = point[2] + (vx.z - point[2]) * factor;
         });
         scaled += warp.models.size();
     }
