@@ -1269,7 +1269,7 @@ void run_game(const m3::RomSet& roms, std::size_t index, m3::LinkRing* ring, too
         model_names.tag(gpu_frame.scene);
         game_camera.read(bus.ram(), gpu_frame.scene); // (smooth motion's camera)
         if (const int heads = shared.big_heads.load(); heads > 0) { // (Extras > Big heads: the drawing only)
-            m3::scale_heads(gpu_frame.scene, 1.9f, shared.big_heads_who.load());
+            m3::scale_heads(gpu_frame.scene, 1.4f, shared.big_heads_who.load());
         }
         gpu_frame.extend = builder.extend();
         gpu_frame.bottom.assign(tilegen.bottom().begin(), tilegen.bottom().end());
