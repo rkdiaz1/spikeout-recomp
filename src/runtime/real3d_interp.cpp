@@ -1275,9 +1275,9 @@ uint64_t head_body_key(const Real3dScene& scene, const Affine& place) {
 // the vertices are moved. Every model drawn on a body's head bone (the RAM's bone 2: the root, chest, head) is moved by
 // ONE warp for that body, so face, hair and hood stay as they were to each other (one warp each made hair sink into
 // the face): from the head bone's place, along the neck (chest bone to head bone), the distance out from the neck
-// grows by `factor`, tapering from nothing at the head's base to whole a third of the way up (the base is a flat cut
-// where the body's own neck meets it: grown whole it became a wide shelf), from the base up (grown from the neck's
-// end the head rose off the body: long necks). The game's own memory is not touched, so hits, hit boxes and every network machine's game stay
+// grows by `factor` the same all ways (the same face, bigger), from the head's base up (grown from the neck's end the
+// head rose off the body: long necks); only the width tapers, over the head's lowest part (the base is a flat cut
+// where the body's own neck meets it: grown whole it became a wide shelf). The game's own memory is not touched, so hits, hit boxes and every network machine's game stay
 // exactly as they were.
 std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
     constexpr uint64_t kHeadBone = 2;
@@ -1378,14 +1378,16 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
         each_vertex([&](Real3dScene::Vertex& vx) {
             const Vec3 d{vx.x - warp.pivot[0], vx.y - warp.pivot[1], vx.z - warp.pivot[2]};
             const float h = dot(d, warp.axis);
-            const float t = std::clamp((h - base) / (top - base) * 3.0f, 0.0f, 1.0f);
-            const float w = t * t * (3.0f - 2.0f * t); // 0 at the head's base (and below), 1 a third of the way up
-            const float size = 1.0f + (factor - 1.0f) * w;
-            const float along = h > base ? base + (h - base) * size : h; // up the neck's line, from the base
+            // The face above the base is scaled the same all ways (the same face, bigger: tapering the height as well
+            // stretched it down); only the width tapers, over the lowest part of the head (the chin and the neck stub:
+            // the base is a flat cut where the body's own neck meets it, and grown whole it became a wide shelf).
+            const float t = std::clamp((h - base) / ((top - base) * 0.15f), 0.0f, 1.0f);
+            const float width = 1.0f + (factor - 1.0f) * t * t * (3.0f - 2.0f * t);
+            const float along = h > base ? base + (h - base) * factor : h; // up the neck's line, from the base
             float* at[3] = {&vx.x, &vx.y, &vx.z};
             for (size_t c = 0; c < 3; ++c) {
                 const float out = d[c] - warp.axis[c] * h; // out from the neck's line
-                *at[c] = warp.pivot[c] + warp.axis[c] * along + out * size;
+                *at[c] = warp.pivot[c] + warp.axis[c] * along + out * width;
             }
         });
         scaled += warp.models.size();
