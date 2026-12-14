@@ -1362,10 +1362,20 @@ std::size_t scale_heads(Real3dScene& scene, float factor, int who) {
         });
         if (count == 0) continue;
         const Vec3 point{sum[0] / count, sum[1] / count, sum[2] / count};
+        // The lowest part of the head is where the body's own neck meets it (a neck stub as well as the chin), and a
+        // neck grown with the head came out of the collar when the body moved. So the growth eases in over the lowest
+        // two fifths: none at the base, whole above, the same all ways at each height (a gentle ease, so the face
+        // is hardly stretched at a small size).
+        float top = 0;
+        each_vertex([&](const Real3dScene::Vertex& vx) { top = std::max(top, limit - dot({vx.x, vx.y, vx.z}, down)); });
+        if (!(top > 1e-6f)) continue;
         each_vertex([&](Real3dScene::Vertex& vx) {
-            vx.x = point[0] + (vx.x - point[0]) * factor;
-            vx.y = point[1] + (vx.y - point[1]) * factor;
-            vx.z = point[2] + (vx.z - point[2]) * factor;
+            const float above = limit - dot({vx.x, vx.y, vx.z}, down); // how far above the base
+            const float t = std::clamp(above / (0.4f * top), 0.0f, 1.0f);
+            const float size = 1.0f + (factor - 1.0f) * t * t * (3.0f - 2.0f * t);
+            vx.x = point[0] + (vx.x - point[0]) * size;
+            vx.y = point[1] + (vx.y - point[1]) * size;
+            vx.z = point[2] + (vx.z - point[2]) * size;
         });
         scaled += warp.models.size();
     }
